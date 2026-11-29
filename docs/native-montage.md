@@ -47,7 +47,9 @@ block changed and whether the Montage still needs saving.
 
 ## Sound, preview and export
 
-Montage has one soundtrack on an absolute timeline. Music markers stay in place
+Montage has one soundtrack on an absolute timeline. Drop an audio file on the
+timeline to start it at 0:00. Dropping another file replaces the track, and
+Undo restores the previous one. Music markers stay in place
 when blocks move. Export uses that soundtrack or silence; it does not mix audio
 from blocks, even if you hear it while editing a block.
 For waveform dragging, negative Start, trim and Undo, see

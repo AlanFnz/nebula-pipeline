@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QFileDialog, QPushButton
 from nebula.core.media import Cancellation
 from nebula.audio.synth_soundtrack import normalize_soundtrack, probe_soundtrack, waveform_peaks
 from nebula.audio.synth_soundtrack_preview import SoundtrackPreview
-from nebula.ui.synth_soundtrack_ui import SoundtrackDialog, SoundtrackLane
+from nebula.ui.synth_soundtrack_ui import AUDIO_FILE_FILTER, SoundtrackDialog, SoundtrackLane
 
 
 class SoundtrackSignals(QObject):
@@ -22,9 +22,10 @@ class SoundtrackSignals(QObject):
 
 
 class SoundtrackJob(QRunnable):
-    def __init__(self, *, path=None, track=None):
+    def __init__(self, *, path=None, track=None, from_drop=False):
         super().__init__()
         self.path, self.track = path, copy.deepcopy(track)
+        self.from_drop = from_drop
         self.cancel = Cancellation()
         self.signals = SoundtrackSignals()
 
@@ -61,7 +62,7 @@ class SoundtrackStudio:
         self.soundtrack_button = QPushButton('Soundtrack')
         self.soundtrack_button.setProperty('compact', True)
         self.soundtrack_button.setProperty('secondaryAction', True)
-        self.soundtrack_button.setToolTip('Import, trim and position an audio track for the whole project.')
+        self.soundtrack_button.setToolTip('Import, trim and position project audio. You can also drop an audio file on the timeline to start it at 0:00.')
         self.soundtrack_button.clicked.connect(self.open_soundtrack)
         layout.addWidget(self.soundtrack_button)
 
@@ -114,13 +115,19 @@ class SoundtrackStudio:
         path, _ = QFileDialog.getOpenFileName(self.soundtrack_dialog or self,
             'Relink soundtrack' if relink else 'Import soundtrack',
             str(Path(track['path']).parent) if track else '',
-            'Audio (*.wav *.mp3 *.m4a *.aac *.aif *.aiff *.flac *.ogg *.opus);;All files (*)')
+            AUDIO_FILE_FILTER)
         if path: self.start_soundtrack_import(path, relink=relink)
 
-    def start_soundtrack_import(self, path, *, relink=False):
+    def can_drop_soundtrack(self):
+        dialog = self.soundtrack_dialog
+        return (self.composition is not None and not self.closing and not self.still_poster
+                and not self.comparison and not self.audition_pending() and self.discovery_session is None
+                and not (dialog and dialog.isVisible() and dialog.has_pending_changes()))
+
+    def start_soundtrack_import(self, path, *, relink=False, from_drop=False):
         if not self.composition or self.audition_pending(): return
         self.cancel_soundtrack_import()
-        job = SoundtrackJob(path=str(path))
+        job = SoundtrackJob(path=str(path), from_drop=from_drop)
         job.document_identity = self.document_identity
         job.previous_track = copy.deepcopy(self.authored_soundtrack())
         job.relink = relink
@@ -150,22 +157,23 @@ class SoundtrackStudio:
         if job.document_identity is not self.document_identity or job.previous_track != self.authored_soundtrack(): return
         previous = job.previous_track
         if previous:
-            track['id'] = previous['id']
-            for key in ('offset', 'gain', 'end_mode', 'export_audio'):
-                track[key] = previous[key]
+            track.update(id=previous['id'], gain=previous['gain'], end_mode=previous['end_mode'])
+            if not job.from_drop:
+                track.update(offset=previous['offset'], export_audio=previous['export_audio'])
             if job.relink:
                 if track['duration'] + 1e-9 < previous['out']:
                     self.soundtrack_status_changed('Replacement audio is shorter than Out. Choose a longer file, or use Replace to reset the trim.')
                     return
                 for key in ('in', 'out', 'name'): track[key] = previous[key]
-        if not self.apply_soundtrack(track):
+        if not self.apply_soundtrack(track, select_output=job.from_drop):
             return False
         if job.relink:
             # Retry playback only after the replacement passes validation.
             # Rejected media must not disconnect the original track.
             self.soundtrack_playback.set_track(None)
         self.refresh_soundtrack()
-        self.status.setText('Soundtrack ready. Clip durations are unchanged.')
+        self.status.setText('Soundtrack starts at 0:00. Drag the waveform to move it.' if job.from_drop else
+                            'Soundtrack ready. Clip durations are unchanged.')
         return True
 
     def soundtrack_import_failed(self, job, error):
@@ -176,11 +184,13 @@ class SoundtrackStudio:
         self.soundtrack_status_changed(error)
         self.status.setText(f'Soundtrack import: {error}')
 
-    def apply_soundtrack(self, track):
+    def apply_soundtrack(self, track, *, select_output=False):
         if not self.composition or not self.composer or self.audition_pending(): return False
         try:
             track = normalize_soundtrack(track) if track is not None else None
-            if track == self.authored_soundtrack(): return True
+            sound = self.composition.get('generated_sound')
+            switch_output = select_output and sound and sound['output'] != 'existing'
+            if track == self.authored_soundtrack() and not switch_output: return True
             project = copy.deepcopy(self.composition)
             if track is None:
                 project.pop('soundtrack', None)
@@ -189,6 +199,8 @@ class SoundtrackStudio:
                 project.get('source', {}).pop('audio_reactivity', None)
             else:
                 project['soundtrack'] = track
+            if switch_output:
+                project['generated_sound']['output'] = 'existing'
             # Composer reports validation failures through a signal rather than
             # raising. Validate here so import completion can report success.
             from nebula.documents.synth_composition import normalize_composition

@@ -1,3 +1,3 @@
 """Canonical project version; see VERSIONING.md for the release convention."""
 
-__version__ = "0.151.1"
+__version__ = "0.152.0"

@@ -1,13 +1,74 @@
 """Project-clock soundtrack widgets. Media probing belongs to the caller."""
 import copy
 import math
+from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal, QRectF
+from PySide6.QtCore import QMimeDatabase, Qt, Signal, QRectF
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QWidget, QDialog, QVBoxLayout, QHBoxLayout,
                              QFormLayout, QLabel, QPushButton, QCheckBox)
 from nebula.ui.studio_graphite import GRAPHITE
 from nebula.ui.studio_widgets import ComboBox, DoubleSpinBox, Slider
+
+
+AUDIO_SUFFIXES = ('.wav', '.mp3', '.m4a', '.aac', '.aif', '.aiff', '.aifc', '.caf', '.flac', '.ogg', '.opus')
+AUDIO_FILE_FILTER = 'Audio (' + ' '.join('*' + suffix for suffix in AUDIO_SUFFIXES) + ');;All files (*)'
+
+
+class SoundtrackDropArea(QWidget):
+    fileDropped = Signal(str)
+
+    def __init__(self, can_drop):
+        super().__init__()
+        self.can_drop = can_drop
+        self.setAcceptDrops(True)
+        self.hint = QLabel('Drop soundtrack at 0:00', self)
+        self.hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hint.setStyleSheet(f"background: {GRAPHITE['selection']}; color: {GRAPHITE['text']}; "
+                                f"border: 1px solid {GRAPHITE['accent']}; padding: 3px 8px;")
+        self.hint.adjustSize()
+        self.hint.hide()
+
+    def _audio_path(self, event):
+        if not self.can_drop() or not (event.possibleActions() & Qt.DropAction.CopyAction):
+            return None
+        urls = event.mimeData().urls()
+        if len(urls) != 1 or not urls[0].isLocalFile():
+            return None
+        path = Path(urls[0].toLocalFile())
+        if path.suffix.lower() not in AUDIO_SUFFIXES:
+            kind = QMimeDatabase().mimeTypeForFile(str(path), QMimeDatabase.MatchMode.MatchExtension)
+            if not kind.name().startswith('audio/'):
+                return None
+        return str(path) if path.is_file() else None
+
+    def dragEnterEvent(self, event):
+        if self._audio_path(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self.hint.move(self.visibleRegion().boundingRect().topLeft())
+            self.hint.show()
+            self.hint.raise_()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+
+    def dragLeaveEvent(self, event):
+        self.hint.hide()
+        event.accept()
+
+    def dropEvent(self, event):
+        self.hint.hide()
+        path = self._audio_path(event)
+        if path is None:
+            event.ignore()
+            return
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        self.fileDropped.emit(path)
 
 
 class SoundtrackLane(QWidget):

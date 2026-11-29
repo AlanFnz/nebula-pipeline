@@ -62,6 +62,7 @@ from nebula.render.synth_preview import PreviewScheduler, resolve_scope, RenderV
 from nebula.render.synth_comparison_preview import ComparisonFrames
 from nebula.ui.synth_exploration_studio import ExplorationStudio
 from nebula.ui.synth_soundtrack_studio import SoundtrackStudio
+from nebula.ui.synth_soundtrack_ui import SoundtrackDropArea
 from nebula.ui.synth_visual_sound_studio import VisualSoundStudio
 from nebula.ui.synth_performance_studio import PerformanceStudio
 from nebula.documents.synth_performance import base_document
@@ -719,7 +720,9 @@ class SynthStudio(PreviewRangeStudio, PerformanceStudio, VisualSoundStudio, Audi
         self.preview_controls_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.preview_controls_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.preview_controls_scroll.setMinimumHeight(112)
-        controls_pane = QWidget(); controls_pane.setObjectName('timelineWorkspace')
+        controls_pane = SoundtrackDropArea(self.can_drop_soundtrack)
+        controls_pane.setObjectName('timelineWorkspace')
+        controls_pane.fileDropped.connect(partial(self.start_soundtrack_import, from_drop=True))
         controls_layout = QVBoxLayout(controls_pane)
         controls_layout.setContentsMargins(6, 4, 6, 2); controls_layout.setSpacing(4)
         controls_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -823,6 +826,7 @@ class SynthStudio(PreviewRangeStudio, PerformanceStudio, VisualSoundStudio, Audi
         self.section_hint.setAccessibleName('Timeline help')
         self.section_hint.setToolTip('Timeline help — click for shortcuts and gestures.')
         gesture_help = 'Click to select a clip while keeping the editing scope. Double-click to edit that clip. Drag a clip to reorder. Drag its right edge to resize. Shift-click to select several; drag the last selected edge to scale them together. Select clips or an automation curve, then press Command-D to duplicate. Right-click for duplication and loops. Escape cancels a drag.'
+        gesture_help += ' Drop an audio file on the timeline to add or replace the soundtrack at 0:00.'
         self.section_hint.clicked.connect(lambda: QMessageBox.information(self, 'Timeline gestures', gesture_help))
         self.timeline_view = QComboBox()
         self.timeline_view.addItems(['Timeline', 'Shots'])
@@ -1651,6 +1655,7 @@ class SynthStudio(PreviewRangeStudio, PerformanceStudio, VisualSoundStudio, Audi
         self.composer.look_tabs.setCurrentWidget(self.composer.video_panel)
 
     def composition_changed(self, document, action):
+        playhead_seconds = self.timeline.value() / self.preview_fps()
         compiled = self.composer.compiled if self.composer and document is self.composer.document else compile_composition(document)
         if self.edit_key != action or not action.startswith(("macro:", "geometry:", "effect-param:", 'effect-creative:', 'master:', 'video:')):
             self.undo_compositions.append(copy.deepcopy(self.composition))
@@ -1659,16 +1664,15 @@ class SynthStudio(PreviewRangeStudio, PerformanceStudio, VisualSoundStudio, Audi
         self.redo_compositions.clear()
         self.composition = copy.deepcopy(document); self.sequence = compiled
         self.composition_index = self.composer.index; self.composition_scope = self.composer.scope
-        self.refresh_composition()
+        self.refresh_composition(playhead_seconds)
 
-    def refresh_composition(self):
+    def refresh_composition(self, playhead_seconds):
         self.composition_index = self.composer.index
         self.refresh_canvas_controls()
         self.reconcile_comparison()
-        old_time = self.current_time
         self.update_timeline_max()
         with QSignalBlocker(self.timeline):
-            self.timeline.setValue(round(old_time * self.composition["fps"]))
+            self.timeline.setValue(round(playhead_seconds * self.composition["fps"]))
         self.refresh_playhead_readout()
         self.section_timeline.set_document(self.composition, self.composer.index)
         self.refresh_timeline_view()
@@ -1722,12 +1726,13 @@ class SynthStudio(PreviewRangeStudio, PerformanceStudio, VisualSoundStudio, Audi
         self.performance_timer.stop()
         self.stop_performance_recording()
         selected_id = self.composer.document['sections'][self.composer.index]['id']
+        playhead_seconds = self.timeline.value() / self.preview_fps()
         destination.append(copy.deepcopy(self.composition))
         self.composition = source.pop(); self.sequence = compile_composition(self.composition)
         self.composer.document = copy.deepcopy(self.composition)
         self.composer.index = next((i for i, section in enumerate(self.composition['sections']) if section['id'] == selected_id),
                                    min(self.composer.index, len(self.composition['sections']) - 1))
-        self.composer.refresh(); self.edit_key = None; self.refresh_composition()
+        self.composer.refresh(); self.edit_key = None; self.refresh_composition(playhead_seconds)
         self.refresh_performance_panels(force=True)
 
     def undo_composition(self):

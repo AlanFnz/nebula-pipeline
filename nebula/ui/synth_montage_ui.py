@@ -20,7 +20,8 @@ from nebula.ui.studio_task import Task
 from nebula.documents.synth_montage import (FORMAT, identifier, new_montage, normalize_montage, load_montage, save_montage,
     placements, source_duration, clip_project, add_asset, insert_clip, replace_clip, split_clip,
     treatment, apply_treatment, MontageRenderer, export_montage)
-from nebula.ui.synth_soundtrack_ui import SoundtrackLane, SoundtrackDialog
+from nebula.ui.synth_soundtrack_ui import AUDIO_FILE_FILTER, SoundtrackDropArea, SoundtrackLane, SoundtrackDialog
+from nebula.audio.synth_soundtrack import probe_soundtrack
 from nebula.audio.synth_soundtrack_preview import SoundtrackPreview
 from nebula.ui.synth_output_ui import ExportSummaryButton, export_rows, PREVIEW_HINT, cache_caption
 from nebula.ui.synth_frame_export_ui import ExportButton, FrameExportDialog, PlayheadFrame
@@ -354,6 +355,9 @@ class MontageWindow(MontageSelection, MontageBlockNavigation, QMainWindow):
         self.document=normalize_montage(document or new_montage()); self.path=Path(path) if path else None
         self.clean=copy.deepcopy(self.document); self.undo_stack=[]; self.redo_stack=[]; self.selected=set(); self.frame=0
         self.timing_key=None; self.timing_base=None
+        self.sound_dialog = None
+        self.soundtrack_import_task = None
+        self.waveform_key = None
         self.previous_timeline_view=None; self.view_request=0
         self.revision=0; self.identity=object(); self.closed=False; self.pending=[]; self.preview_task=None; self.prepare_task=None; self.export_task=None; self.editors=[]
         self.cache=OrderedDict(); self.cache_bytes=0; self.look=None; self.thumbnails={}; self.pool=QThreadPool(self); self.pool.setMaxThreadCount(2)
@@ -364,16 +368,22 @@ class MontageWindow(MontageSelection, MontageBlockNavigation, QMainWindow):
     def initialize_media(self):
         if self.closed: return
         self.library.request_visible_thumbnails()
-        self.refresh_waveform()
 
     def refresh_waveform(self):
         track=copy.deepcopy(self.document.get('soundtrack'))
-        identity=self.identity
+        key = (self.identity, track['path'], track['duration'], track.get('identity')) if track else None
+        if key == self.waveform_key: return
+        self.waveform_key = key
+        self.wave.set_peaks([])
         if track:
             from nebula.audio.synth_soundtrack import waveform_peaks
             def done(peaks):
-                if identity is self.identity and track==self.document.get('soundtrack'): self.wave.set_peaks(peaks)
-            self.task(lambda c,p:waveform_peaks(track,c),done)
+                if key == self.waveform_key: self.wave.set_peaks(peaks)
+            def failed(error):
+                if key == self.waveform_key:
+                    self.waveform_key = None
+                    self.status.setText(error)
+            self.task(lambda c,p:waveform_peaks(track,c),done,failed)
 
     def button(self,label,callback,layout):
         b=QPushButton(label); b.clicked.connect(callback); layout.addWidget(b); return b
@@ -479,7 +489,9 @@ class MontageWindow(MontageSelection, MontageBlockNavigation, QMainWindow):
         self.timeline=MontageTimeline(); self.timeline.selectRequested.connect(self.select_clip); self.timeline.seekRequested.connect(self.seek)
         self.timeline.revealRequested.connect(self.reveal_block)
         self.timeline.moveRequested.connect(self.move_clip); self.timeline.resizeRequested.connect(self.resize_clip); self.timeline.insertRequested.connect(self.drop_asset); self.timeline.editRequested.connect(lambda key:self.edit_clip(key))
-        tracks=QWidget(); self.tracks=tracks; track_layout=QVBoxLayout(tracks); track_layout.setContentsMargins(0,0,0,0); track_layout.addWidget(self.timeline)
+        tracks=SoundtrackDropArea(self.can_drop_soundtrack); self.tracks=tracks
+        tracks.fileDropped.connect(self.start_soundtrack_import)
+        track_layout=QVBoxLayout(tracks); track_layout.setContentsMargins(0,0,0,0); track_layout.addWidget(self.timeline)
         self.wave=SoundtrackLane(); wave_row=QHBoxLayout(); wave_row.setContentsMargins(12,0,12,0); wave_row.addWidget(self.wave); wave_row.addStretch(); track_layout.addLayout(wave_row)
         self.wave.seekRequested.connect(lambda seconds:self.seek(round(seconds*self.document['fps']))); self.wave.editRequested.connect(self.soundtrack_dialog)
         self.wave.offsetRequested.connect(self.move_soundtrack)
@@ -562,6 +574,8 @@ class MontageWindow(MontageSelection, MontageBlockNavigation, QMainWindow):
                 if marker_identity==(marker['frame'],marker['name']): self.marker_list.setCurrentItem(item)
         self.update_marker_context(); self.refresh_block_navigation()
         track=self.document.get('soundtrack'); self.wave.set_track(track,total/self.document['fps'],self.document['fps']); self.audio.set_track(track)
+        if self.sound_dialog: self.sound_dialog.set_track(track, self.wave.project_duration)
+        self.refresh_waveform()
         self.update_inspector(); self.seek(min(self.frame,max(0,total-1)))
 
     def refresh_workspace_context(self):
@@ -827,30 +841,57 @@ class MontageWindow(MontageSelection, MontageBlockNavigation, QMainWindow):
             doc = copy.deepcopy(self.document)
             doc['soundtrack']['offset'] = offset
             self.guarded(lambda: self.commit(doc))
-            if dialog:
-                dialog.set_track(self.document.get('soundtrack'),sum(c['frames'] for c in self.document['clips'])/self.document['fps'])
+
+    def can_drop_soundtrack(self):
+        dialog = self.sound_dialog
+        return not self.closed and not (dialog and dialog.isVisible() and dialog.has_pending_changes())
+
+    def start_soundtrack_import(self, path):
+        if not self.resolve_timing('importing the soundtrack'): return
+        if self.soundtrack_import_task: self.soundtrack_import_task.cancel.cancel()
+        identity = self.identity
+        previous = self.document.get('soundtrack')
+        self.status.setText('Reading soundtrack…')
+        if self.sound_dialog: self.sound_dialog.set_busy(True)
+
+        def finish():
+            if task is not self.soundtrack_import_task: return False
+            self.soundtrack_import_task = None
+            if self.sound_dialog: self.sound_dialog.set_busy(False)
+            return identity is self.identity and previous == self.document.get('soundtrack')
+
+        def done(track):
+            if not finish(): return
+            doc = copy.deepcopy(self.document)
+            doc['soundtrack'] = track
+            self.commit(doc)
+            self.status.setText('Soundtrack starts at 0:00. Drag the waveform to move it.')
+
+        def failed(error):
+            if finish(): self.status.setText(f'Soundtrack import: {error}')
+
+        task = self.task(lambda cancel, progress: probe_soundtrack(path, cancel), done, failed)
+        self.soundtrack_import_task = task
 
     def soundtrack_dialog(self):
-        from nebula.audio.synth_soundtrack import probe_soundtrack, waveform_peaks
+        if self.sound_dialog and self.sound_dialog.isVisible():
+            self.sound_dialog.raise_(); self.sound_dialog.activateWindow()
+            return
         dialog=SoundtrackDialog(self); self.sound_dialog=dialog
         def load():
-            path,_=QFileDialog.getOpenFileName(self,'Choose soundtrack','','Audio (*.wav *.mp3 *.m4a *.aif *.aiff *.flac)')
-            if not path: return
-            def done(track):
-                doc=copy.deepcopy(self.document); doc['soundtrack']=track; self.commit(doc); refresh(); peaks()
-            self.task(lambda c,p:probe_soundtrack(path,c),done)
-        def refresh(): dialog.set_track(self.document.get('soundtrack'),sum(c['frames'] for c in self.document['clips'])/self.document['fps'])
-        def peaks():
-            self.refresh_waveform()
+            path,_=QFileDialog.getOpenFileName(self,'Choose soundtrack','',AUDIO_FILE_FILTER)
+            if path: self.start_soundtrack_import(path)
         def apply(track):
-            doc=copy.deepcopy(self.document); doc['soundtrack']=track; self.guarded(lambda:self.commit(doc)); refresh(); peaks()
+            doc=copy.deepcopy(self.document); doc['soundtrack']=track; self.guarded(lambda:self.commit(doc))
         def remove():
-            doc=copy.deepcopy(self.document); doc.pop('soundtrack',None); self.commit(doc); refresh()
+            doc=copy.deepcopy(self.document); doc.pop('soundtrack',None); self.commit(doc)
         dialog.importRequested.connect(load); dialog.relinkRequested.connect(load); dialog.removeRequested.connect(remove)
         dialog.trackEdited.connect(apply); dialog.monitorVolumeChanged.connect(self.audio.set_monitor_volume); dialog.monitorMutedChanged.connect(self.audio.set_monitor_muted)
         # Assembly soundtracks are an absolute project track; source mixing is a later feature.
         index=dialog.export_audio.findData('footage'); dialog.export_audio.removeItem(index)
-        dialog.reactivity_button.hide(); refresh(); peaks(); dialog.show()
+        dialog.reactivity_button.hide(); dialog.set_track(self.document.get('soundtrack'), self.wave.project_duration)
+        self.refresh_waveform()
+        dialog.set_busy(self.soundtrack_import_task is not None); dialog.show()
 
     def save(self,save_as=False):
         if not self.resolve_timing('saving the montage'): return False

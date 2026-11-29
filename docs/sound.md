@@ -77,7 +77,11 @@ Use [Perform / Visuals](visual-performance.md) to record visual gestures.
 
 ## Import a soundtrack and make visuals react
 
-Choose **+ Soundtrack → Import…**. Set In/Out, Start and the end behavior, then
+Drop an audio file on the timeline to add or replace the soundtrack. Both the
+file and the video start at 0:00 wherever you drop it. The drop selects the
+soundtrack for playback and export. Undo restores the previous audio settings.
+
+You can also choose **+ Soundtrack → Import…**. Set In/Out, Start and the end behavior, then
 Apply. **In / Out** select the source audio; **Start** places that trimmed segment
 on the video timeline. These edits leave the source file intact. The visual
 timeline determines the piece's duration. **Relink…** repairs moved media while

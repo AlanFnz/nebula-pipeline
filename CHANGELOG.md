@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.152.0 · 2026-11-29
+
+Drop an audio file on the composition or Montage timeline to add or replace the
+soundtrack at 0:00. The waveform can be moved afterwards. Undo restores the
+previous audio.
+
 ## 0.151.1 · 2026-11-27
 
 Posters open on a single frame. **Animate poster** opens playback and enables
