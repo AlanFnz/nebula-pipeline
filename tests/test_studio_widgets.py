@@ -2,11 +2,52 @@ import os
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget
 
 from nebula.ui.studio_widgets import ComboBox, DoubleSpinBox, Slider, SpinBox
+from nebula.documents.synth_recent_projects import RecentProjects
+from nebula.ui.synth_recent_projects_ui import RecentProjectsDialog
+from nebula.ui.synth_effect_browser import EffectBrowserDialog
+
+
+@pytest.mark.parametrize('view', ['recent projects', 'effect browser', 'effect preview'])
+def test_browsing_scrolls_a_small_wheel_step_and_exact_trackpad_pixels(view, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    library = None
+    if view == 'recent projects':
+        library = RecentProjects(tmp_path)
+        dialog = RecentProjectsDialog(library)
+        items = dialog.grid
+        items.addItems([str(index) for index in range(60)])
+    else:
+        dialog = EffectBrowserDialog(compact=view == 'effect preview')
+        items = dialog.table
+    original_lines = app.wheelScrollLines()
+    try:
+        app.setWheelScrollLines(3)
+        dialog.resize(640, 510)
+        dialog.show()
+        app.processEvents()
+        items.verticalScrollBar().setValue(0)
+        viewport = items.viewport()
+        point = viewport.rect().center()
+        first = items.model().index(0, 0)
+        start = items.visualRect(first).top()
+        QTest.wheelEvent(dialog.windowHandle(), viewport.mapTo(dialog, point), QPoint(0, -120))
+        after_wheel = items.visualRect(first).top()
+        assert 0 < start - after_wheel <= 24
+        gesture = QWheelEvent(QPointF(point), QPointF(viewport.mapToGlobal(point)),
+                              QPoint(0, -3), QPoint(), Qt.MouseButton.NoButton,
+                              Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.ScrollUpdate, False)
+        QApplication.sendEvent(viewport, gesture)
+        assert after_wheel - items.visualRect(first).top() == 3
+    finally:
+        app.setWheelScrollLines(original_lines)
+        dialog.close()
+        if library: library.close()
 
 
 @pytest.mark.parametrize('kind', [ComboBox, SpinBox, DoubleSpinBox, Slider])

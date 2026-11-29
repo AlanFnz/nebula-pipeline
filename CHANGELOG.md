@@ -6,6 +6,9 @@ Drop an audio file on the composition or Montage timeline to add or replace the
 soundtrack at 0:00. The waveform can be moved afterwards. Undo restores the
 previous audio.
 
+Recent Projects and the effects lists now scroll in smaller increments with
+a mouse wheel and follow fine trackpad gestures.
+
 ## 0.151.1 · 2026-11-27
 
 Posters open on a single frame. **Animate poster** opens playback and enables

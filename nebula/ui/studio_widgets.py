@@ -5,9 +5,32 @@ popup owns its own scrolling; passing over a closed control never edits it.
 """
 from nebula.resources import RESOURCE_ROOT
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QIcon, QValidator
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QPushButton, QSlider, QSpinBox
+from PySide6.QtWidgets import QAbstractItemView, QComboBox, QDoubleSpinBox, QPushButton, QSlider, QSpinBox
+
+
+class FineVerticalScroll(QObject):
+    """Scroll list contents by pixels with both a mouse wheel and a trackpad."""
+
+    def __init__(self, area):
+        super().__init__(area)
+        if isinstance(area, QAbstractItemView):
+            area.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.bar = area.verticalScrollBar()
+        self.bar.setSingleStep(8)
+        area.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Wheel and event.modifiers() == Qt.KeyboardModifier.NoModifier:
+            delta = event.pixelDelta()
+            if delta.y() and abs(delta.y()) >= abs(delta.x()):
+                before = self.bar.value()
+                self.bar.setValue(before - delta.y())
+                if self.bar.value() != before:
+                    event.accept()
+                    return True
+        return False
 
 
 class ScrollThrough:

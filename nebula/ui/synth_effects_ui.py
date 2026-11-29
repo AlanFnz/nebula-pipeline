@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QTabBar, QFrame, QLineEdit, QScrollArea, QSizePolicy, QCheckBox,
 )
 from nebula.ui.studio_widgets import ComboBox as QComboBox, DoubleSpinBox as QDoubleSpinBox, SpinBox as QSpinBox
-from nebula.ui.studio_widgets import Slider, configure_parameter_spin, parameter_number
+from nebula.ui.studio_widgets import FineVerticalScroll, Slider, configure_parameter_spin, parameter_number
 from nebula.ui.synth_inspector import grouped_paths, control_group, matches_control
 from nebula.sources.synth_solids import hidden_controls as hidden_solid_controls
 
@@ -166,6 +166,7 @@ class EffectsPanel(QWidget):
         self.order_reset.clicked.connect(self.order_reset_requested.emit); order_header.addWidget(self.order_reset)
         overview_layout.addLayout(order_header)
         rack_scroll = QScrollArea(); rack_scroll.setWidgetResizable(True); rack_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        FineVerticalScroll(rack_scroll)
         rack = QWidget(); rack_layout = QVBoxLayout(rack); rack_layout.setContentsMargins(0, 0, 0, 0); rack_layout.setSpacing(4)
         self.applied_host = EffectRack(); self.applied_layout = QVBoxLayout(self.applied_host)
         self.applied_host.reorderRequested.connect(self.order_requested.emit)
@@ -269,6 +270,7 @@ class EffectsPanel(QWidget):
         self.show_all_controls.toggled.connect(self.show_controls); row.addWidget(self.show_all_controls)
         editor_layout.addLayout(row)
         self.parameter_scroll = QScrollArea(); self.parameter_scroll.setWidgetResizable(True); self.parameter_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        FineVerticalScroll(self.parameter_scroll)
         self.parameter_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.parameter_scroll.setMinimumHeight(100); editor_layout.addWidget(self.parameter_scroll, 1)
         body = QWidget(); body_layout = QVBoxLayout(body); body_layout.setContentsMargins(0, 0, 2, 0)

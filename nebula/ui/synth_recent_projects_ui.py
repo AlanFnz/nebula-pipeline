@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QPainter, QPixmap, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QPushButton, QStyledItemDelegate, QStyle, QVBoxLayout)
 from nebula.ui.studio_theme import COLORS
+from nebula.ui.studio_widgets import FineVerticalScroll
 from nebula.documents.synth_recent_projects import signature
 
 ENTRY = Qt.ItemDataRole.UserRole
@@ -79,6 +80,7 @@ class RecentProjectsDialog(QDialog):
         self.grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.grid.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        FineVerticalScroll(self.grid)
         self.grid.setItemDelegate(ProjectCard(self.grid))
         self.grid.itemActivated.connect(self.open_selected); self.grid.itemSelectionChanged.connect(self.selection_changed)
         layout.addWidget(self.grid, 1)

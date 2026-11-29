@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QScrollArea, QFrame, QListWidget, QListWidgetItem,
 )
 
-from nebula.ui.studio_widgets import ComboBox
+from nebula.ui.studio_widgets import ComboBox, FineVerticalScroll
 from nebula.render.synth_instances import REPEATABLE, base_id
 from nebula.effects.synth_effect_catalog import CATEGORIES, SOURCE_EFFECT_IDS, effect_catalog
 
@@ -43,6 +43,7 @@ class EffectBrowserDialog(QDialog):
         body = QWidget(); layout = QVBoxLayout(body); layout.setContentsMargins(0, 0, 0, 0)
         self.body_layout = layout
         scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(body)
+        FineVerticalScroll(scroll)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame); outer.addWidget(scroll, 1)
         self.heading = QLabel('IMAGE EFFECTS'); self.heading.setObjectName('sectionTitle')
@@ -63,6 +64,7 @@ class EffectBrowserDialog(QDialog):
 
         self.results = QStackedWidget()
         self.table = CompactEffectList() if compact else QTableWidget(0, 3)
+        FineVerticalScroll(self.table)
         self.table.setAccessibleName('Image effects')
         self.table.setAccessibleDescription('Select an effect to read its description. Use Add effect or Inspect effect to continue.')
         if not compact: self.table.setHorizontalHeaderLabels(('Effect', 'Category', 'Status'))
@@ -239,7 +241,7 @@ class EffectBrowserDialog(QDialog):
 
     def ensure_selection_visible(self):
         rows = self.table.selectionModel().selectedRows()
-        if rows: self.table.scrollToItem(self.table.item(rows[0].row(), 0), QAbstractItemView.ScrollHint.PositionAtCenter)
+        if rows: self.table.scrollToItem(self.table.item(rows[0].row(), 0))
 
     def remember_preset(self, index):
         identifier = self.selected_effect_id()
